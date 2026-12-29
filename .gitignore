@@ -1,0 +1,15 @@
+# ビルド成果物
+engine/target/
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+# 学習データ・途中の重み（完成した重みだけを別の場所に置く）
+/data/
+/train/data/
+/train/checkpoints/
+/train/runs/
+*.zst
+*.pt
+# 対戦相手・対局ツール（リポジトリには含めない）
+/tools/

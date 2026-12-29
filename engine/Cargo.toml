@@ -1,0 +1,21 @@
+[package]
+name = "chess-engine"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "chess_engine"
+
+[[bin]]
+name = "chess-engine"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+# perftをテストで回すので、テストも最適化する（検査は有効のまま）
+[profile.test]
+opt-level = 3
