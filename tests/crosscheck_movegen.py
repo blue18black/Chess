@@ -1,6 +1,6 @@
 """自作の合法手生成を python-chess と照合する。
 
-ランダムに指し進めた全局面で、FEN・合法手・チェック・駒不足・50手・千日手を比べる。
+ランダムに指し進めた全局面で、FEN・合法手・棋譜表記（10手ごと）・チェック・駒不足・50手・千日手を比べる。
 使い方: train/.venv/Scripts/python tests/crosscheck_movegen.py [--games 1200] [--workers 6]
 """
 import argparse
@@ -31,7 +31,7 @@ STARTS = [
 def run(job):
     seed, games = job
     rng = random.Random(seed)
-    lines, expected, seen = [], [], Counter()
+    lines, expected, sans, seen = [], [], [], Counter()
     for g in range(games):
         board = chess.Board(STARTS[g % len(STARTS)])
         start = board.fen()
@@ -45,6 +45,7 @@ def run(job):
             )
             over = not legal or any(flags[1:])
             expected.append("|".join([board.fen(), " ".join(legal), *(str(int(f)) for f in (*flags, over))]))
+            sans.append(" ".join(board.san(chess.Move.from_uci(u)) for u in legal) if ply % 10 == 0 else None)
             for name, hit in zip(("チェック", "駒不足", "50手", "千日手"), flags):
                 seen[name] += hit
             seen["メイト"] += board.is_checkmate()
@@ -70,7 +71,10 @@ def run(job):
     if res.returncode:
         raise SystemExit(f"seed={seed}: {res.stderr}")
     actual = res.stdout.splitlines()
-    for a, e in zip(actual, expected):
+    for a, e, san in zip(actual, expected, sans):
+        a, _, a_san = a.rpartition("|")
+        if san is not None and a_san != san:
+            raise SystemExit(f"棋譜表記が不一致 seed={seed}\n{e}\n自作        : {a_san}\npython-chess: {san}")
         if a != e:
             raise SystemExit(f"不一致 seed={seed}\n自作        : {a}\npython-chess: {e}")
     if len(actual) != len(expected):

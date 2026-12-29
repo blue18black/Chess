@@ -1,6 +1,6 @@
 mod uci;
 
-use chess_engine::{game::Game, movegen::perft, position::*, search::*};
+use chess_engine::{game::Game, movegen::perft, position::*, san::san, search::*};
 use std::io::{self, BufRead, Write};
 use std::time::Instant;
 
@@ -68,7 +68,7 @@ fn bench(args: &[String]) -> Result<(), String> {
 }
 
 /// 他の実装との照合用。各局面について
-/// `FEN|合法手(辞書順)|チェック|駒不足|50手|3回目の同一局面|終局` を出力する。
+/// `FEN|合法手(辞書順)|チェック|駒不足|50手|3回目の同一局面|終局|棋譜表記(合法手と同じ順)` を出力する。
 fn replay() -> Result<(), String> {
     let mut out = io::BufWriter::new(io::stdout().lock());
     for line in io::stdin().lock().lines() {
@@ -83,16 +83,18 @@ fn replay() -> Result<(), String> {
             }
             let mut legal: Vec<String> = p.legal_moves().iter().map(Move::to_string).collect();
             legal.sort();
+            let sans: Vec<String> = legal.iter().map(|s| san(p, p.parse_move(s).unwrap())).collect();
             writeln!(
                 out,
-                "{}|{}|{}|{}|{}|{}|{}",
+                "{}|{}|{}|{}|{}|{}|{}|{}",
                 p.fen(),
                 legal.join(" "),
                 p.in_check() as u8,
                 p.insufficient_material() as u8,
                 (p.halfmove >= 100 && !legal.is_empty()) as u8,
                 (game.repetitions() >= 3) as u8,
-                game.outcome().is_some() as u8
+                game.outcome().is_some() as u8,
+                sans.join(" ")
             )
             .map_err(|e| e.to_string())?;
             let Some(s) = todo.next() else { break };

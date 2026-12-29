@@ -1,5 +1,5 @@
 //! UCIプロトコル。探索は別スレッドで動かし、途中でも stop や isready に答える。
-use chess_engine::{game::Game, position::*, search::*, tt::Table};
+use chess_engine::{game::Game, level, position::*, search::*, tt::Table};
 use std::io::{self, BufRead, Write};
 use std::sync::{atomic::Ordering, Arc};
 use std::thread::JoinHandle;
@@ -17,6 +17,9 @@ fn say(s: &str) {
 struct Uci {
     game: Game,
     overhead: u64,
+    /// 対戦ページの強さ（1〜5）。0なら使わない
+    level: u8,
+    seed: u64,
     stop: Arc<std::sync::atomic::AtomicBool>,
     idle: Option<Searcher>,
     running: Option<JoinHandle<Searcher>>,
@@ -81,12 +84,18 @@ impl Uci {
         self.stop.store(false, Ordering::Relaxed);
         let stop = self.stop.clone();
         let game = self.game.clone();
+        let (level, seed) = (self.level, self.seed);
         let mut s = self.idle.take().expect("halt の後なので待機中");
         self.running = Some(
             std::thread::Builder::new()
                 .stack_size(16 << 20)
                 .spawn(move || {
-                    let r = s.search(&game, &l, &mut |i| say(&format_info(i)));
+                    let mut info = |i: &Info| say(&format_info(i));
+                    let r = if level == 0 {
+                        s.search(&game, &l, &mut info)
+                    } else {
+                        level::choose(&mut s, &game, level, seed, &l, &mut info)
+                    };
                     // infinite では stop が来るまで bestmove を返してはいけない
                     while infinite && !stop.load(Ordering::Relaxed) {
                         std::thread::sleep(std::time::Duration::from_millis(1));
@@ -109,6 +118,8 @@ impl Uci {
                 self.searcher().tt = Table::new(mb);
             }
             "move overhead" => self.overhead = number()?.min(5000) as u64,
+            "level" => self.level = number()?.min(5) as u8,
+            "seed" => self.seed = number()? as u64,
             "threads" => {}
             other => return Err(format!("不明なオプション: {other}")),
         }
@@ -139,6 +150,8 @@ pub fn run() {
     let mut u = Uci {
         game: Game::new(Position::start()),
         overhead: DEFAULT_OVERHEAD,
+        level: 0,
+        seed: 0,
         stop: searcher.stop.clone(),
         idle: Some(searcher),
         running: None,
@@ -155,6 +168,8 @@ pub fn run() {
                 say(&format!("option name Hash type spin default {DEFAULT_HASH} min 1 max 4096"));
                 say("option name Threads type spin default 1 min 1 max 1");
                 say(&format!("option name Move Overhead type spin default {DEFAULT_OVERHEAD} min 0 max 5000"));
+                say("option name Level type spin default 0 min 0 max 5");
+                say("option name Seed type spin default 0 min 0 max 2147483647");
                 say("uciok");
                 Ok(())
             }

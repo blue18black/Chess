@@ -5,6 +5,7 @@
 例:
   python tests/match.py --a ENGINE --b ENGINE --limit-a tc=1+0.01 --limit-b nodes=5000 --pairs 40
   python tests/match.py --a ENGINE --b random --limit-a movetime=20 --pairs 20
+ENGINE@3 のように書くと、対戦ページの強さ3で指す。
 制限: tc=秒+加算秒 / nodes=N / movetime=ミリ秒 / depth=N
 """
 import argparse
@@ -34,10 +35,14 @@ class RandomPlayer:
 
 
 def open_player(spec, seed, hash_mb):
+    # 「実行ファイル@3」で、対戦ページの強さ3として動かす
+    spec, _, level = spec.partition("@")
     if spec == "random":
         return RandomPlayer(seed)
     engine = chess.engine.SimpleEngine.popen_uci(str(Path(spec).resolve()))
     engine.configure({"Hash": hash_mb})
+    if level:
+        engine.configure({"Level": int(level), "Seed": seed})
     return engine
 
 

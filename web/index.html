@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>チェス — 自作AIと対戦</title>
+<meta name="description" content="自作のAIと対戦できるチェス。強さは5段階。">
+<meta name="theme-color" content="#23352f">
+<meta property="og:type" content="website"><meta property="og:site_name" content="チェス — 自作AIと対戦"><meta property="og:locale" content="ja_JP"><meta property="og:url" content="https://blue18black.github.io/Chess/">
+<meta property="og:title" content="チェス — 自作AIと対戦"><meta property="og:description" content="自作のAIと対戦できるチェス。強さは5段階。ブラウザですぐ遊べます。">
+<meta property="og:image" content="https://blue18black.github.io/Chess/images/share.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="images/app/192.png"><link rel="apple-touch-icon" href="images/app/apple.png"><link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="チェス">
+<style>
+  :root {
+    --page: #23352f; --panel: #2c423a; --edge: #41594f; --ink: #f1eddf; --soft: #a9bbb0;
+    --light: #ebe3cd; --dark: #7d9c86; --accent: #f0b84b; --danger: #d8573f;
+    --board: min(100vw - 24px, 100dvh - 190px, 720px);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { background: var(--page); -webkit-text-size-adjust: 100%; }
+  body { margin: 0; color: var(--ink); font: 15px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  main { display: grid; gap: 14px; justify-content: center; }
+  h1 { font-size: 15px; margin: 0; font-weight: 700; }
+
+  .play { width: var(--board); display: grid; gap: 7px; }
+  .player { display: flex; align-items: center; gap: 8px; min-height: 26px; color: var(--soft); }
+  .player b { font-weight: 600; white-space: nowrap; }
+  .player.active { color: var(--ink); }
+  .chip { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--soft); flex: none; }
+  .chip.w { background: #fbf8ee; } .chip.b { background: #1d2120; }
+  .active .chip { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .taken { margin-left: auto; display: flex; align-items: center; min-width: 0; overflow: hidden; }
+  .taken svg { width: 20px; height: 20px; margin-left: -6px; flex: none; }
+  .taken em { font-style: normal; font-size: 13px; margin-left: 5px; }
+
+  #eval { position: relative; height: 20px; border-radius: 5px; overflow: hidden; background: #191d1c; }
+  #fill { height: 100%; width: 50%; background: #f4efe0; transition: width .35s; }
+  #eval.flipped #fill { margin-left: auto; }
+  #score { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; mix-blend-mode: difference; font-variant-numeric: tabular-nums; }
+
+  #board { position: relative; width: 100%; aspect-ratio: 1; display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr); border-radius: 6px; user-select: none; -webkit-user-select: none; }
+  .board-wrap { position: relative; }
+  .sq { position: relative; border: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; background: var(--dark); border-radius: 0; cursor: default; }
+  .sq.light { background: var(--light); }
+  .sq:first-child { border-top-left-radius: 6px; } .sq:nth-child(8) { border-top-right-radius: 6px; }
+  .sq:nth-child(57) { border-bottom-left-radius: 6px; } .sq:last-child { border-bottom-right-radius: 6px; }
+  .sq:focus-visible { outline-offset: -3px; z-index: 1; }
+  .sq.last { background: #b9ab54; } .sq.last.light { background: #e8d67c; }
+  .sq.selected { background: #d99a37 !important; }
+  .sq.check { background: radial-gradient(circle, #e2452f 20%, #e2452f00 75%), var(--dark); }
+  .sq.check.light { background: radial-gradient(circle, #e2452f 20%, #e2452f00 75%), var(--light); }
+  .sq.mine { touch-action: none; }
+  .sq.mine, .sq.target { cursor: pointer; }
+  .sq.target::after { content: ""; position: absolute; inset: 35%; border-radius: 50%; background: rgb(24 44 36 / .42); pointer-events: none; }
+  .sq.take::after { inset: 4%; background: none; border: 5px solid rgb(24 44 36 / .45); }
+  .sq.over, .sq.target:hover { box-shadow: inset 0 0 0 4px rgb(255 255 255 / .75); }
+  .sq i { position: absolute; font: 600 clamp(9px, 1.5vw, 12px)/1 system-ui, sans-serif; color: var(--dark); filter: brightness(.72); pointer-events: none; }
+  .sq:not(.light) i { color: #f6f1e1; filter: none; }
+  .rank { left: 3px; top: 3px; } .file { right: 3px; bottom: 3px; }
+  .piece { display: block; stroke-width: 3.2; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+  .sq .piece { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .piece.white { fill: #fffdf5; stroke: #2a302d; } .piece.black { fill: #333a38; stroke: #0f1211; }
+  .piece .line { fill: none; } .piece.black .line { stroke: #a4b1ab; stroke-width: 2.6; }
+  .piece .dot { fill: #2a302d; stroke: none; } .piece.black .dot { fill: #dfe7e2; }
+  .taken .piece.black { stroke: #b9c7bf; } .taken .piece.black .line { stroke: none; }
+  .lifted .piece { opacity: .25; }
+  .ghost { position: fixed; left: 0; top: 0; z-index: 9; pointer-events: none; filter: drop-shadow(0 6px 6px rgb(0 0 0 / .35)); }
+  .ghost .piece { width: 118%; height: 118%; margin: -9%; }
+
+  #promotion { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: rgb(20 32 27 / .55); border-radius: 6px; }
+  .sheet { background: var(--panel); border-radius: 12px; padding: 12px; text-align: center; width: min(94%, 400px); }
+  .choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0; }
+  .choices button { background: var(--dark); border: 0; border-radius: 8px; padding: 4px 0; cursor: pointer; color: #14201b; font-size: 11px; font-weight: 600; }
+  .choices svg { width: 80%; margin: 0 auto; }
+
+  #status { min-height: 24px; font-weight: 600; text-align: center; margin: 0; }
+  #status.over { color: var(--accent); font-size: 17px; }
+  #line { margin: 0; font-size: 13px; color: var(--soft); height: 40px; line-height: 20px; overflow: hidden; font-variant-numeric: tabular-nums; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; }
+  .btn { background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; min-height: 44px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+  .btn:hover:not(:disabled) { border-color: var(--soft); }
+  .btn:disabled { opacity: .45; cursor: default; }
+
+  aside { width: var(--board); display: grid; gap: 14px; align-content: start; }
+  .setup { display: grid; gap: 10px; background: var(--panel); border-radius: 10px; padding: 14px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row > span { width: 3em; flex: none; color: var(--soft); font-size: 14px; }
+  .seg { display: flex; flex: 1; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; }
+  .seg button { flex: 1; min-height: 44px; background: none; border: 0; border-left: 1px solid var(--edge); cursor: pointer; padding: 0 4px; }
+  .seg button:first-child { border-left: 0; }
+  .seg button:focus-visible { outline-offset: -3px; }
+  .seg [aria-pressed=true] { background: var(--ink); color: #1c2a25; font-weight: 700; }
+  #note { margin: -4px 0 0 calc(3em + 10px); font-size: 13px; color: var(--soft); }
+  #start { background: var(--accent); color: #2a1f06; border: 0; font-weight: 700; font-size: 16px; }
+  .toggles { display: flex; gap: 20px; }
+  .toggles label { display: flex; align-items: center; gap: 7px; min-height: 32px; cursor: pointer; }
+  .toggles input { width: 19px; height: 19px; accent-color: var(--accent); margin: 0; }
+  h2 { font-size: 14px; margin: 0 0 6px; color: var(--soft); font-weight: 600; }
+  #moves { list-style: none; counter-reset: n; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; }
+  #moves li { counter-increment: n; display: grid; grid-template-columns: 2.6em 1fr 1fr; padding: 2px 0; font-variant-numeric: tabular-nums; }
+  #moves li::before { content: counter(n) "."; color: var(--soft); }
+  #empty { margin: 0; color: var(--soft); font-size: 14px; }
+
+  @media (min-width: 860px) {
+    :root { --board: min(100vw - 380px, max(100dvh - 280px, 380px), 760px); }
+    body { padding-top: 18px; }
+    main { grid-template-columns: var(--board) 310px; gap: 26px; }
+    aside { width: 310px; height: 100%; grid-template-rows: auto auto minmax(0, 1fr); }
+    .record { min-height: 0; } #moves { max-height: calc(var(--board) - 260px); }
+  }
+  /* スマホを横にしたとき: 盤を高さいっぱいに置く */
+  @media (max-height: 520px) and (min-width: 560px) {
+    :root { --board: min(56vw, 100dvh - 78px); }
+    main { grid-template-columns: var(--board) minmax(0, 330px); gap: 16px; }
+    aside { width: auto; height: auto; }
+  }
+  @media (prefers-reduced-motion: reduce) { #fill { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <section class="play" aria-label="対局">
+    <div class="player" id="top"></div>
+    <div id="eval" role="img"><div id="fill"></div><span id="score"></span></div>
+    <div class="board-wrap">
+      <div id="board" role="group" aria-label="チェス盤"></div>
+      <div id="promotion" role="dialog" aria-modal="true" aria-label="昇格する駒を選ぶ" hidden>
+        <div class="sheet">昇格する駒を選んでください<div class="choices"></div><button type="button" class="btn cancel">やめる</button></div>
+      </div>
+    </div>
+    <div class="player" id="bottom"></div>
+    <p id="status" role="status">読み込んでいます…</p>
+    <p id="line" hidden></p>
+    <div class="actions">
+      <button type="button" class="btn" id="undo">待った</button>
+      <button type="button" class="btn" id="flip">盤を反転</button>
+      <button type="button" class="btn" id="copy">棋譜をコピー</button>
+    </div>
+  </section>
+  <aside>
+    <section class="setup" aria-label="次の対局の設定">
+      <div class="row"><span>手番</span><div class="seg"><button type="button" data-side="w">先手（白）</button><button type="button" data-side="b">後手（黒）</button></div></div>
+      <div class="row"><span>強さ</span><div class="seg" id="levels"></div></div>
+      <p id="note"></p>
+      <button type="button" class="btn" id="start">新しい対局</button>
+    </section>
+    <div class="toggles">
+      <label><input type="checkbox" id="show-bar">評価値</label>
+      <label><input type="checkbox" id="show-line">読み筋</label>
+    </div>
+    <section class="record"><h2>棋譜</h2><p id="empty">まだ手が指されていません</p><ol id="moves"></ol></section>
+  </aside>
+</main>
+<script type="module" src="app.js"></script>
+<script>
+/* 全画面とダウンロード（画面には何も出さない）。スマホで、最初に画面を押したときと、始めるボタンを押したときに全画面にする。
+   LINE などのアプリの中で開いた画面では、表示が乱れることがあるので使わない。iPhone の Safari は対応していないことがある */
+if (!/\bLine\/|FBAN|FBAV|Instagram|Twitter|; wv\)/i.test(navigator.userAgent) && document.documentElement.requestFullscreen && matchMedia('(pointer:coarse)').matches) {
+  let first = true;
+  addEventListener('click', e => { if (document.fullscreenElement || matchMedia('(display-mode:fullscreen)').matches || !first && !e.target.closest?.('#start')) return; first = false; document.documentElement.requestFullscreen({ navigationUI:'hide' }).catch(() => {}); }, true);
+}
+if ('serviceWorker' in navigator && isSecureContext && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).catch(e => console.warn('ダウンロードの準備ができませんでした', e));
+</script>
+</body>
+</html>

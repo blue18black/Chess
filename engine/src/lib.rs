@@ -2,7 +2,11 @@ pub mod bitboard;
 pub mod clock;
 pub mod eval;
 pub mod game;
+pub mod level;
 pub mod movegen;
 pub mod position;
+pub mod san;
 pub mod search;
 pub mod tt;
+#[cfg(target_arch = "wasm32")]
+pub mod wasm;
