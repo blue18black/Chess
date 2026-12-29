@@ -48,6 +48,15 @@ fn push_pawn(list: &mut MoveList, from: u8, to: u8) {
 
 impl Position {
     pub fn legal_moves(&self) -> MoveList {
+        self.generate::<false>()
+    }
+
+    /// 駒取りと昇格だけの合法手（静止探索用）。
+    pub fn tactical_moves(&self) -> MoveList {
+        self.generate::<true>()
+    }
+
+    fn generate<const TACTICAL: bool>(&self) -> MoveList {
         let mut list = MoveList::new();
         let us = self.stm as usize;
         let them = us ^ 1;
@@ -58,7 +67,8 @@ impl Position {
 
         // キングを外した盤で調べる（スライド駒の利きの奥へ逃げる手を除くため）
         let safe = |to: u8| self.attackers_to(to, occ ^ bb(ksq)) & enemy == 0;
-        for to in Bits(king_attacks(ksq) & !own) {
+        let wanted = if TACTICAL { enemy } else { !own };
+        for to in Bits(king_attacks(ksq) & wanted) {
             if safe(to) {
                 list.push(Move::new(ksq, to, Move::NORMAL));
             }
@@ -94,7 +104,7 @@ impl Position {
                     ROOK => rook_attacks(from, occ),
                     _ => bishop_attacks(from, occ) | rook_attacks(from, occ),
                 };
-                for to in Bits(att & !own & target & allowed(from)) {
+                for to in Bits(att & wanted & target & allowed(from)) {
                     list.push(Move::new(from, to, Move::NORMAL));
                 }
             }
@@ -104,7 +114,7 @@ impl Position {
         for from in Bits(own & t[PAWN]) {
             let ok = target & allowed(from);
             let one = from.wrapping_add_signed(up);
-            if occ & bb(one) == 0 {
+            if occ & bb(one) == 0 && (!TACTICAL || one >> 3 == 0 || one >> 3 == 7) {
                 if ok & bb(one) != 0 {
                     push_pawn(&mut list, from, one);
                 }
@@ -127,7 +137,7 @@ impl Position {
             }
         }
 
-        if checkers == 0 {
+        if !TACTICAL && checkers == 0 {
             let (k_side, q_side) = if us == WHITE { (WK, WQ) } else { (BK, BQ) };
             if self.castling & k_side != 0
                 && occ & (bb(ksq + 1) | bb(ksq + 2)) == 0
