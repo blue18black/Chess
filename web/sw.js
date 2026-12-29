@@ -1,7 +1,10 @@
 // アプリとして入れたときの裏方。一度読んだファイルを端末に残し、電波がないときはそれで動かす。
 // つながっているときは必ず新しいファイルを使う。古い物を先に出すと、更新の途中で新旧が混ざって壊れるため。
 const NAME = 'chess-nnue', STORE = NAME + '-1';
-const CORE = ['./', 'app.js', 'engine.js', 'pieces.js', 'worker.js', 'engine.wasm', 'manifest.webmanifest', 'images/app/192.png'];
+// 中身が変わらない外の部品(3D)。残してあれば、そのまま使う
+const THREE = 'https://cdn.jsdelivr.net/npm/three@0.170.0/'; // index.html の importmap と同じ版にする
+const CORE = ['./', 'app.js', 'view3d.js', 'engine.js', 'pieces.js', 'worker.js', 'engine.wasm', 'manifest.webmanifest', 'images/app/192.png',
+  ...['build/three.module', 'examples/jsm/environments/RoomEnvironment', 'examples/jsm/geometries/RoundedBoxGeometry', 'examples/jsm/utils/BufferGeometryUtils'].map((f) => `${THREE}${f}.js`)];
 
 const keyOf = (href) => { const u = new URL(href, self.registration.scope); return u.origin === location.origin ? u.origin + u.pathname : u.href; }; // ?v= などが付いていても、同じファイル
 const mark = (r) => r.headers.get('etag') || r.headers.get('last-modified');
@@ -20,11 +23,12 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
   await self.clients.claim();
 })()));
 self.addEventListener('fetch', (e) => {
-  const q = e.request, mine = q.url.startsWith(self.registration.scope);
-  if (q.method !== 'GET' || q.headers.has('range') || !mine) return;
+  const q = e.request, mine = q.url.startsWith(self.registration.scope), fixed = q.url.startsWith(THREE);
+  if (q.method !== 'GET' || q.headers.has('range') || !(mine || fixed)) return;
   const key = keyOf(q.url);
   e.respondWith((async () => {
     const saved = async () => (await caches.open(STORE)).match(key);
+    if (fixed) { const old = await saved(); if (old) return old; }
     let res;
     try { res = await fetch(q); } catch (err) {
       const old = await saved();

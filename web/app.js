@@ -22,13 +22,16 @@ const squareIndex = (s) => s.charCodeAt(0) - 97 + (s.charCodeAt(1) - 49) * 8;
 let rules; // 画面側のエンジン（合法手と終局の判定）
 let game = { moves: [], human: 'w', level: 3 };
 let next = { human: 'w', level: 3 }; // 次の対局の設定
-let show = { bar: true, line: false };
+let show = { bar: true, line: false, solid: true };
+let view = null; // 3Dの盤（使えないときは null のまま、平面の盤で遊ぶ）
 let flipped = false;
 let state; // rules('state;...') の結果
 let pieces = []; // マス番号 → FENの文字
 let selected = null;
 let promoting = null;
-let evaluation = null; // {info, ply}
+let evaluation = null; // 表示している読み {info, ply}
+let reading = null; // 計算中の最新の読み {info, ply, cp}
+let shownAt = 0;
 
 /* ---------- AI（Worker） ---------- */
 let worker = null;
@@ -45,6 +48,7 @@ function ask(kind, command) {
     worker.onmessage = ({ data }) => onWorker(data);
     worker.onerror = (e) => { e.preventDefault?.(); fail('AIを読み込めませんでした'); };
   }
+  reading = null;
   pending = { id: ++jobId, kind, ply: game.moves.length, began: performance.now() };
   worker.postMessage({ id: pending.id, command });
 }
@@ -59,15 +63,33 @@ async function onWorker(data) {
   const job = pending;
   if (data.type === 'info') {
     // 弱い段階のAI自身の読みは浅すぎるので、表示には使わない
-    if (job.kind === 'analyze' || game.level === 5) { evaluation = { info: data.info, ply: job.ply }; renderEvaluation(); }
+    if (job.kind === 'analyze' || game.level === 5) read(data.info, job);
     return;
   }
+  showReading(); // 読み終わった値を出す
   if (job.kind === 'analyze') { pending = null; proceed(); return; }
   const rest = MIN_REPLY_MS - (performance.now() - job.began);
   if (rest > 0) await new Promise((r) => setTimeout(r, rest));
   if (pending !== job) return; // 待っている間に「待った」や新しい対局が押された
   pending = null;
   play(data.result.best);
+}
+
+/* 読みが1手深くなるたびに点数は小刻みに上下する。そのまま出すとメーターがかくつくので、
+   続く2回の平均を取り、読み終わったとき（「最強」が長く考えている間は0.7秒おき）だけ画面に出す */
+const LIVE_MS = 700;
+const LIVE_DEPTH = 6;
+function read(info, job) {
+  const before = reading?.ply === job.ply ? reading.info : null;
+  const steady = before && before.mate == null && info.mate == null;
+  reading = { info, ply: job.ply, cp: steady ? (before.cp + info.cp) / 2 : info.cp };
+  if (job.kind === 'go' && info.depth >= LIVE_DEPTH && performance.now() - Math.max(shownAt, job.began) > LIVE_MS) showReading();
+}
+function showReading() {
+  if (!reading) return;
+  evaluation = { ...evaluation, info: { ...reading.info, cp: reading.cp }, ply: reading.ply };
+  shownAt = performance.now();
+  renderEvaluation();
 }
 
 /* ---------- 対局の進行 ---------- */
@@ -105,7 +127,7 @@ function play(uci, dragged = false) {
   refresh();
   save();
   render();
-  if (!dragged) slide(uci);
+  if (!dragged && !solid()) slide(uci);
   proceed();
 }
 function undoTarget() {
@@ -151,7 +173,7 @@ function restore() {
     rules(`state;${s.game.moves.join(' ')}`); // 壊れた記録ならここで例外になる
     game = { moves: s.game.moves, ...setting(s.game) };
     next = setting(s.next);
-    show = { bar: !!s.show.bar, line: !!s.show.line };
+    show = { bar: !!s.show.bar, line: !!s.show.line, solid: s.show.solid !== false };
     flipped = !!s.flipped;
   } catch { /* 読めない記録は使わない */ }
 }
@@ -184,6 +206,7 @@ function render() {
     el.innerHTML = (i % 8 === 0 ? `<i class="rank">${1 + (sq >> 3)}</i>` : '') + (i > 55 ? `<i class="file">${'abcdefgh'[sq % 8]}</i>` : '') + (pc ? pieceSvg(pc) : '');
     el.setAttribute('aria-label', squareName(sq) + (pc ? ` ${pc < 'a' ? '白' : '黒'}の${NAMES[pc.toLowerCase()]}` : '') + (targets.has(sq) ? ' ここに指せる' : ''));
   });
+  view?.sync({ pieces, last: marks.length ? marks : [-1, -1], targets, selected: selected ?? -1, check: king, flipped });
   renderPlayers();
   renderMoves();
   renderStatus();
@@ -191,6 +214,7 @@ function render() {
   $('undo').disabled = undoTarget() < 0;
   $('copy').disabled = !game.moves.length;
 }
+const solid = () => !!view && show.solid;
 const isMine = (pc) => (pc < 'a' ? 'w' : 'b') === game.human;
 
 function slide(uci) {
@@ -339,7 +363,7 @@ function renderEvaluation() {
   } else if (info) label = (cp > 0 ? '+' : cp < 0 ? '−' : '') + (Math.abs(cp) / 100).toFixed(1);
   const white = 1 / (1 + 10 ** (-cp / 400));
   $('eval').classList.toggle('flipped', flipped);
-  $('fill').style.width = `${(white * 100).toFixed(1)}%`;
+  $('fill').style.transform = `scaleX(${white.toFixed(4)})`;
   $('score').textContent = label;
   $('eval').setAttribute('aria-label', `評価値（白から見た値） ${label}`);
   let text = '読み筋を計算しています…';
@@ -392,6 +416,8 @@ function renderSettings() {
   $('note').textContent = `${LEVELS[next.level - 1].name}：${LEVELS[next.level - 1].note}`;
   $('show-bar').checked = show.bar;
   $('show-line').checked = show.line;
+  $('show-solid').checked = show.solid;
+  document.body.classList.toggle('g3d', solid());
 }
 $('levels').innerHTML = LEVELS.map((l, i) => `<button type="button" data-level="${i + 1}" aria-label="強さ${i + 1} ${l.name}">${i + 1}</button>`).join('');
 document.querySelector('.setup').addEventListener('click', (e) => {
@@ -409,6 +435,25 @@ $('copy').addEventListener('click', copyPgn);
 for (const [id, key] of [['show-bar', 'bar'], ['show-line', 'line']])
   $(id).addEventListener('change', (e) => { show[key] = e.target.checked; save(); renderEvaluation(); proceed(); });
 
+$('show-solid').addEventListener('change', (e) => { show.solid = e.target.checked; save(); renderSettings(); });
+
+/* ---------- 3Dの盤 ---------- */
+async function build3d() {
+  try {
+    const { create } = await import('./view3d.js');
+    view = create($('frame'), {
+      pick: press,
+      canGrab: (sq) => humanTurn() && !promoting && !!pieces[sq] && isMine(pieces[sq]),
+      lift: (sq) => { selected = sq; render(); },
+      drop: (from, to) => { if (to < 0 || to === from || !humanTurn() || !tryMove(from, to, true)) { selected = null; render(); } },
+      lost: () => { view = null; $('solid-toggle').hidden = true; renderSettings(); },
+    });
+    $('solid-toggle').hidden = false;
+    render();
+    renderSettings();
+  } catch (e) { console.warn('3Dの盤は使えません', e); }
+}
+
 /* ---------- 開始 ---------- */
 buildBoard();
 try {
@@ -418,6 +463,7 @@ try {
   renderSettings();
   render();
   document.body.classList.add('ready');
+  build3d();
   proceed();
 } catch (e) {
   console.error(e);

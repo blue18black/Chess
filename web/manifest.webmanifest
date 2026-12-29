@@ -2,7 +2,7 @@
   "id": "/Chess/",
   "name": "チェス — 自作AIと対戦",
   "short_name": "チェス",
-  "description": "自作のAIと対戦できるチェス。強さは5段階。ブラウザですぐ遊べます。",
+  "description": "自作のAIと、3Dの盤で対戦できるチェス。強さは5段階。ブラウザですぐ遊べます。",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
