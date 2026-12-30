@@ -102,7 +102,7 @@ const letter = (text) => canvasTexture(128, 128, (x) => {
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 64, 68);
 });
 
-/** frame の中に3Dの盤を作る。cb: pick(マス) drop(元,先) canGrab(マス) lost() */
+/** frame の中に3Dの盤を作る。cb: pick(マス) drop(元,先) canGrab(マス) turned(向きが変わっているか) lost() */
 export function create(frame, cb) {
   const R = new THREE.WebGLRenderer({ antialias: true, alpha: true }), cv = R.domElement;
   cv.id = 'view3d'; cv.ariaHidden = 'true';
@@ -289,6 +289,7 @@ export function create(frame, cb) {
       else if (!drag.grab) {
         goal.yaw = base + clamp(drag.yaw - base - dx * 0.006, -LIMIT.yaw, LIMIT.yaw);
         if (e.pointerType !== 'touch') goal.el = clamp(drag.el + dy * 0.006, LIMIT.lo, LIMIT.hi);
+        cb.turned(true);
       }
       wake();
     } else if (e.pointerType === 'mouse') { hover = find(e); wake(); }
@@ -322,15 +323,18 @@ export function create(frame, cb) {
     if (dirty > 0) { if (step(dt)) wake(); R.render(scene, camera); dirty--; }
   });
 
+  /** 最初の視点に戻す。 */
+  function reset() { goal.yaw = base; goal.el = VIEW.el; cb.turned(false); wake(); }
+
   return {
-    camera, goal, wake,
+    camera, goal, wake, reset,
     /** 局面に合わせる。next: {pieces, last:[元,先], targets:Set, selected, check, flipped} */
     sync(next) {
       const turned = !info || info.flipped !== next.flipped;
       info = next;
       if (turned) {
         base = next.flipped ? PI : 0;
-        goal.yaw = base; goal.el = VIEW.el;
+        reset();
         names.forEach((g, i) => { g.visible = i === +next.flipped; });
         if (men.size === 0) { Object.assign(cur, goal); aim(); }
       }

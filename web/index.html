@@ -89,6 +89,9 @@
   #status.over { color: var(--accent); font-size: 17px; }
   #line { margin: 0; font-size: 13px; color: var(--soft); height: 40px; line-height: 20px; overflow: hidden; font-variant-numeric: tabular-nums; }
   .actions { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; }
+  #angle { display: none; }
+  .g3d #angle { display: block; }
+  .g3d .actions { grid-template-columns: 1fr 1.15fr 1.15fr 1.35fr; }
   .btn { background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; min-height: 44px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
   .btn:hover:not(:disabled) { border-color: var(--soft); }
   .btn:disabled { opacity: .45; cursor: default; }
@@ -113,6 +116,7 @@
   #moves li::before { content: counter(n) "."; color: var(--soft); }
   #empty { margin: 0; color: var(--soft); font-size: 14px; }
 
+  @media (max-width: 480px), (max-height: 520px) { .g3d .actions { gap: 6px; } .g3d .actions .btn { font-size: 13px; padding: 0 2px; } }
   @media (min-width: 860px) {
     :root { --board: min(100vw - 380px, max(100dvh - 280px, 380px), 760px); }
     body { padding-top: 18px; }
@@ -147,6 +151,7 @@
     <div class="actions">
       <button type="button" class="btn" id="undo">待った</button>
       <button type="button" class="btn" id="flip">盤を反転</button>
+      <button type="button" class="btn" id="angle" disabled>視点を戻す</button>
       <button type="button" class="btn" id="copy">棋譜をコピー</button>
     </div>
   </section>

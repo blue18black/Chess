@@ -431,6 +431,7 @@ document.querySelector('.setup').addEventListener('click', (e) => {
 $('start').addEventListener('click', start);
 $('undo').addEventListener('click', undo);
 $('flip').addEventListener('click', () => { flipped = !flipped; save(); render(); });
+$('angle').addEventListener('click', () => view?.reset());
 $('copy').addEventListener('click', copyPgn);
 for (const [id, key] of [['show-bar', 'bar'], ['show-line', 'line']])
   $(id).addEventListener('change', (e) => { show[key] = e.target.checked; save(); renderEvaluation(); proceed(); });
@@ -446,6 +447,7 @@ async function build3d() {
       canGrab: (sq) => humanTurn() && !promoting && !!pieces[sq] && isMine(pieces[sq]),
       lift: (sq) => { selected = sq; render(); },
       drop: (from, to) => { if (to < 0 || to === from || !humanTurn() || !tryMove(from, to, true)) { selected = null; render(); } },
+      turned: (moved) => { $('angle').disabled = !moved; },
       lost: () => { view = null; $('solid-toggle').hidden = true; renderSettings(); },
     });
     $('solid-toggle').hidden = false;
