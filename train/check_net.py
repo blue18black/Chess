@@ -23,7 +23,7 @@ def rust(fens, *net):
 
 def main():
     run = Path(sys.argv[1])
-    data = Path(sys.argv[2] if len(sys.argv) > 2 else ROOT / "train/data/sets/1m")
+    data = Path(sys.argv[2] if len(sys.argv) > 2 else ROOT / "train/data/sets/860k")
     occ, pieces, score = load(data / "val.bin", "cpu")
     net = Net()
     net.load_state_dict(torch.load(run / "net.pt", map_location="cpu", weights_only=True))

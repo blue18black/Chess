@@ -1,5 +1,5 @@
 //! UCIプロトコル。探索は別スレッドで動かし、途中でも stop や isready に答える。
-use chess_engine::{game::Game, level, position::*, search::*, tt::Table};
+use chess_engine::{game::Game, level, nnue::Network, position::*, search::*, tt::Table};
 use std::io::{self, BufRead, Write};
 use std::sync::{atomic::Ordering, Arc};
 use std::thread::JoinHandle;
@@ -121,6 +121,19 @@ impl Uci {
             "level" => self.level = number()?.min(5) as u8,
             "seed" => self.seed = number()? as u64,
             "threads" => {}
+            // 比較用。重みファイルか、built-in（組み込みの重み）か、none（手作りの評価）
+            "evalfile" => {
+                let net = match value.trim() {
+                    "" | "built-in" => Some(Network::builtin()),
+                    "none" => None,
+                    path => {
+                        let data = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+                        Some(Arc::new(Network::from_bytes(&data)?))
+                    }
+                };
+                self.halt();
+                self.searcher().set_network(net);
+            }
             other => return Err(format!("不明なオプション: {other}")),
         }
         Ok(())
@@ -168,6 +181,7 @@ pub fn run() {
                 say(&format!("option name Hash type spin default {DEFAULT_HASH} min 1 max 4096"));
                 say("option name Threads type spin default 1 min 1 max 1");
                 say(&format!("option name Move Overhead type spin default {DEFAULT_OVERHEAD} min 0 max 5000"));
+                say("option name EvalFile type string default built-in");
                 say("option name Level type spin default 0 min 0 max 5");
                 say("option name Seed type spin default 0 min 0 max 2147483647");
                 say("uciok");

@@ -1,8 +1,9 @@
 //! 探索。反復深化 + アルファベータ（PVS）+ 静止探索。
 use crate::clock::Clock;
-use crate::eval::evaluate;
+use crate::eval;
 use crate::game::Game;
 use crate::movegen::MoveList;
+use crate::nnue::{Evaluator, Network};
 use crate::position::*;
 use crate::tt::{Bound, Table};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -83,6 +84,8 @@ pub fn mate_in(score: i32) -> Option<i32> {
 pub struct Searcher {
     pub tt: Table,
     pub stop: Arc<AtomicBool>,
+    /// None なら手作りの評価を使う
+    nnue: Option<Evaluator>,
     history: Box<[[[i32; 64]; 64]; 2]>,
     killers: [[Move; 2]; MAX_PLY + 1],
     pv: Vec<Vec<Move>>,
@@ -103,6 +106,7 @@ impl Searcher {
         Searcher {
             tt: Table::new(hash_mb),
             stop: Arc::new(AtomicBool::new(false)),
+            nnue: Some(Evaluator::new(Network::builtin(), MAX_PLY + 1)),
             history: Box::new([[[0; 64]; 64]; 2]),
             killers: [[Move::NONE; 2]; MAX_PLY + 1],
             pv: (0..=MAX_PLY).map(|_| Vec::with_capacity(MAX_PLY)).collect(),
@@ -116,6 +120,27 @@ impl Searcher {
             can_abort: false,
             aborted: false,
         }
+    }
+
+    /// 評価を切り替える。None なら手作りの評価。
+    pub fn set_network(&mut self, net: Option<Arc<Network>>) {
+        self.nnue = net.map(|n| Evaluator::new(n, MAX_PLY + 1));
+        self.new_game();
+    }
+
+    fn evaluate(&mut self, pos: &Position, ply: usize) -> i32 {
+        match &mut self.nnue {
+            // 詰みの点数と紛れないようにする
+            Some(e) => e.evaluate(pos, ply).clamp(1 - MATE_BOUND, MATE_BOUND - 1),
+            None => eval::evaluate(pos),
+        }
+    }
+
+    /// 駒の取り合いだけを読んだ点数。静止した局面かどうかを調べるのに使う。
+    pub fn quiet_score(&mut self, pos: &Position) -> i32 {
+        self.can_abort = false;
+        self.aborted = false;
+        self.quiesce(pos, 0, -INFINITE, INFINITE)
     }
 
     /// 新しい対局の前に呼ぶ。
@@ -267,7 +292,7 @@ impl Searcher {
                 return DRAW;
             }
             if ply >= MAX_PLY - 1 {
-                return evaluate(pos);
+                return self.evaluate(pos, ply);
             }
             // すでに見つけた詰みより早く詰ませられないなら読まない
             alpha = alpha.max(-MATE + ply as i32);
@@ -368,7 +393,7 @@ impl Searcher {
             return DRAW;
         }
         if ply >= MAX_PLY - 1 {
-            return evaluate(pos);
+            return self.evaluate(pos, ply);
         }
         let in_check = pos.in_check();
         let mut best = -INFINITE;
@@ -380,7 +405,7 @@ impl Searcher {
             }
         } else {
             // 何も取らずに済ませる選択
-            best = evaluate(pos);
+            best = self.evaluate(pos, ply);
             if best >= beta {
                 return best;
             }

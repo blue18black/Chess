@@ -1,5 +1,5 @@
 //! 評価と探索の検証。
-use chess_engine::{eval::evaluate, game::Game, position::*, search::*};
+use chess_engine::{eval::evaluate, game::Game, nnue::*, position::*, search::*};
 
 fn position(fen: &str) -> Position {
     Position::from_fen(fen).unwrap()
@@ -48,6 +48,29 @@ fn mirror(p: &Position) -> Position {
 fn evaluation_is_symmetric() {
     for p in random_positions(50) {
         assert_eq!(evaluate(&p), evaluate(&mirror(&p)), "{}", p.fen());
+    }
+}
+
+#[test]
+fn incremental_nnue_equals_full() {
+    let net = Network::builtin();
+    let mut e = Evaluator::new(net.clone(), 40);
+    // 1手ずつ進む並び（駒取り・昇格・キャスリングを含む）と、無関係な局面に飛ぶ並びの両方
+    let line = random_positions(300);
+    for (i, p) in line.iter().enumerate() {
+        assert_eq!(e.evaluate(p, i % 40), net.evaluate(p), "{}", p.fen());
+    }
+    for i in 0..line.len() {
+        let p = &line[i * 7919 % line.len()];
+        assert_eq!(e.evaluate(p, i * 31 % 40), net.evaluate(p), "{}", p.fen());
+    }
+}
+
+#[test]
+fn nnue_is_symmetric() {
+    let net = Network::builtin();
+    for p in random_positions(50) {
+        assert_eq!(net.evaluate(&p), net.evaluate(&mirror(&p)), "{}", p.fen());
     }
 }
 
@@ -110,7 +133,9 @@ fn draw_rules_affect_the_score() {
     assert!(r.score > 500);
     // 大差で負けている側は、連続チェックで引き分けに逃げる
     let r = search(&Game::new(position("6k1/5p1p/8/8/8/1q6/r2Q4/7K w - - 0 1")), depth(8));
-    assert_eq!((r.score, r.best.to_string().as_str()), (0, "d2g5"));
+    // Qg5+ からでも Qd8+ からでも千日手にできる
+    assert_eq!(r.score, 0);
+    assert!(["d2g5", "d2d8"].contains(&r.best.to_string().as_str()));
 }
 
 #[test]

@@ -1,6 +1,9 @@
 """Lichess の評価済み局面から、学習用と検証用のデータを作る。
 
 除くもの: 詰みが見えている局面 / チェック中 / 最善手が駒取り・昇格 / 表記がおかしい局面
+駒の取り合いだけを読んだ点数（自作エンジンの手作り評価）と --max-gap 点より離れた局面も除く。
+隠れた戦術で決まっている局面で、探索が読むべきものを評価に覚えさせると弱くなる（対局で確認済み）。
+先に engine で cargo build --release が必要。
 同じ局面（白黒を入れ替えただけのものも含む）は、最も深く読まれた1つにまとめる。
 
 使い方: train/.venv/Scripts/python train/make_data.py --positions 1000000
@@ -8,6 +11,7 @@
 import argparse
 import hashlib
 import json
+import subprocess
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
@@ -16,14 +20,21 @@ from pathlib import Path
 import chess
 import numpy as np
 
-from chessdata import RECORD, is_validation, pack, position_hash
+from chessdata import RECORD, is_validation, pack, position_hash, unpack
 from inspect_data import lines
 
 HERE = Path(__file__).parent
 CHUNK = 20_000
 
 
-def convert(chunk):
+def engine_path():
+    found = [p for p in (HERE.parent / "engine/target/release").glob("chess-engine*") if p.suffix in (".exe", "")]
+    if not found:
+        raise SystemExit("先に engine で cargo build --release を実行してください")
+    return str(found[0].resolve())
+
+
+def convert(chunk, engine, max_gap):
     rows, why = [], Counter()
     for line in chunk:
         d = json.loads(line)
@@ -47,7 +58,13 @@ def convert(chunk):
             why["最善手が駒取り・昇格"] += 1
             continue
         rows.append(pack(board, pv["cp"], best["depth"]))
-    return np.array(rows, RECORD), why, len(chunk)
+    data = np.array(rows, RECORD)
+    fens = "\n".join(unpack(r).fen() for r in data)
+    out = subprocess.run([engine, "quiet"], input=fens, capture_output=True, text=True, check=True).stdout
+    settled = np.array(out.split(), int).reshape(-1, 2)[:, 1]
+    keep = np.abs(data["score"].astype(int) - settled) <= max_gap
+    why["駒の損得と点数が大きく違う"] += int((~keep).sum())
+    return data[keep], why, len(chunk)
 
 
 def chunks(path):
@@ -61,12 +78,12 @@ def chunks(path):
         yield out
 
 
-def convert_all(path, workers):
+def convert_all(path, workers, *options):
     """メモリを使いすぎないよう、先に読み込む量を抑えながら並列に変換する。"""
     with ProcessPoolExecutor(workers) as ex:
         waiting = []
         for c in chunks(path):
-            waiting.append(ex.submit(convert, c))
+            waiting.append(ex.submit(convert, c, *options))
             if len(waiting) >= workers * 3:
                 yield waiting.pop(0).result()
         for f in waiting:
@@ -78,6 +95,7 @@ def main():
     ap.add_argument("--source", type=Path, default=HERE / "data/raw/lichess_eval.head.zst")
     ap.add_argument("--out", type=Path, default=HERE / "data/sets")
     ap.add_argument("--positions", type=int, required=True, help="学習用と検証用を合わせた局面数")
+    ap.add_argument("--max-gap", type=int, default=300)
     ap.add_argument("--val-percent", type=int, default=5)
     ap.add_argument("--seed", type=int, default=20261230)
     ap.add_argument("--workers", type=int, default=8)
@@ -85,7 +103,7 @@ def main():
     began = time.time()
 
     parts, why, read, kept = [], Counter(), 0, 0
-    for rows, w, n in convert_all(a.source, a.workers):
+    for rows, w, n in convert_all(a.source, a.workers, engine_path(), a.max_gap):
         parts.append(rows)
         why += w
         read += n
@@ -110,14 +128,14 @@ def main():
     if np.intersect1d(hashes[val], hashes[~val]).size:
         raise SystemExit("学習用と検証用に同じ局面が入っています")
 
-    name = f"{a.positions // 1_000_000}m" if a.positions >= 1_000_000 else str(a.positions)
+    name = f"{a.positions // 1_000_000}m" if a.positions % 1_000_000 == 0 else f"{a.positions // 1000}k"
     out = a.out / name
     out.mkdir(parents=True, exist_ok=True)
     source_info = a.source.with_suffix(".json")
     meta = {
         "source": json.loads(source_info.read_text(encoding="utf-8")) if source_info.exists() else str(a.source),
         "license": "CC0",
-        "settings": {"positions": a.positions, "val_percent": a.val_percent, "seed": a.seed},
+        "settings": {"positions": a.positions, "max_gap": a.max_gap, "val_percent": a.val_percent, "seed": a.seed},
         "read": read,
         "removed": dict(why),
         "files": {},

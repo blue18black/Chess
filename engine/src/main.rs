@@ -15,7 +15,8 @@ fn main() {
         Some("perft") => run_perft(&args[1..]),
         Some("replay") => replay(),
         Some("evals") => evals(&args[1..]),
-        _ => Err("使い方:\n  chess-engine                    (UCIモード)\n  chess-engine bench [深さ]\n  chess-engine perft <深さ> [FEN]\n  chess-engine replay  (標準入力: FEN;手 手 ...)\n  chess-engine evals [重み]       (標準入力: FEN)".into()),
+        Some("quiet") => quiet(),
+        _ => Err("使い方:\n  chess-engine                    (UCIモード)\n  chess-engine bench [深さ]\n  chess-engine perft <深さ> [FEN]\n  chess-engine replay  (標準入力: FEN;手 手 ...)\n  chess-engine evals [重み]       (標準入力: FEN)\n  chess-engine quiet              (標準入力: FEN)".into()),
     };
     if let Err(e) = result {
         eprintln!("{e}");
@@ -117,6 +118,18 @@ fn evals(args: &[String]) -> Result<(), String> {
         let p = Position::from_fen(&line.map_err(|e| e.to_string())?)?;
         let score = net.as_ref().map_or_else(|| eval::evaluate(&p), |n| n.evaluate(&p));
         writeln!(out, "{score}").map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 学習データ選び用。各FENについて、手作りの評価での「そのままの点数」と「駒の取り合いを読んだ点数」を出す。
+fn quiet() -> Result<(), String> {
+    let mut s = Searcher::new(1);
+    s.set_network(None);
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let p = Position::from_fen(&line.map_err(|e| e.to_string())?)?;
+        writeln!(out, "{} {}", eval::evaluate(&p), s.quiet_score(&p)).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

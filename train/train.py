@@ -40,12 +40,12 @@ def validate(net, data, batch=65536):
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--name", required=True)
-    a.add_argument("--data", type=Path, default=HERE / "data/sets/1m")
+    a.add_argument("--data", type=Path, default=HERE / "data/sets/860k")
     a.add_argument("--epochs", type=int, default=40)
     a.add_argument("--batch", type=int, default=4096)
     a.add_argument("--lr", type=float, default=1e-3)
     a.add_argument("--decay", type=float, default=0.3)
-    a.add_argument("--mirror", type=int, default=0, help="1なら、半分の局面を左右反転して学ぶ")
+    a.add_argument("--mirror", type=int, default=1, help="1なら、半分の局面を左右反転して学ぶ")
     a.add_argument("--seed", type=int, default=20261230)
     a = a.parse_args()
 

@@ -34,13 +34,15 @@ class RandomPlayer:
         pass
 
 
-def open_player(spec, seed, hash_mb):
+def open_player(spec, seed, hash_mb, net=None):
     # 「実行ファイル@3」で、対戦ページの強さ3として動かす
     spec, _, level = spec.partition("@")
     if spec == "random":
         return RandomPlayer(seed)
     engine = chess.engine.SimpleEngine.popen_uci(str(Path(spec).resolve()))
     engine.configure({"Hash": hash_mb})
+    if net:
+        engine.configure({"EvalFile": net})
     if level:
         engine.configure({"Level": int(level), "Seed": seed})
     return engine
@@ -125,7 +127,8 @@ def play_game(players, limits, moves, margin):
 def run_pairs(job):
     a, seeds = job
     specs, limits = (a.a, a.b), (parse_limit(a.limit_a), parse_limit(a.limit_b))
-    players = [open_player(s, seeds[0] * 2 + i, a.hash) for i, s in enumerate(specs)]
+    nets = (a.net_a, a.net_b)
+    players = [open_player(s, seeds[0] * 2 + i, a.hash, nets[i]) for i, s in enumerate(specs)]
     out = []
     try:
         for seed in seeds:
@@ -149,7 +152,7 @@ def run_pairs(job):
                             p.quit()
                         except chess.engine.EngineError:
                             pass
-                    players = [open_player(s, seed * 2 + i, a.hash) for i, s in enumerate(specs)]
+                    players = [open_player(s, seed * 2 + i, a.hash, nets[i]) for i, s in enumerate(specs)]
             out.append((pair, records))
     finally:
         for p in players:
@@ -180,6 +183,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--a", required=True)
     ap.add_argument("--b", required=True)
+    ap.add_argument("--net-a", help="Aの重みファイル（none なら手作りの評価）")
+    ap.add_argument("--net-b")
     ap.add_argument("--limit-a", default="tc=1+0.01")
     ap.add_argument("--limit-b", default="tc=1+0.01")
     ap.add_argument("--pairs", type=int, default=20)
