@@ -1,6 +1,6 @@
 mod uci;
 
-use chess_engine::{game::Game, movegen::perft, position::*, san::san, search::*};
+use chess_engine::{eval, game::Game, movegen::perft, nnue::Network, position::*, san::san, search::*};
 use std::io::{self, BufRead, Write};
 use std::time::Instant;
 
@@ -14,7 +14,8 @@ fn main() {
         Some("bench") => bench(&args[1..]),
         Some("perft") => run_perft(&args[1..]),
         Some("replay") => replay(),
-        _ => Err("使い方:\n  chess-engine                    (UCIモード)\n  chess-engine bench [深さ]\n  chess-engine perft <深さ> [FEN]\n  chess-engine replay  (標準入力: FEN;手 手 ...)".into()),
+        Some("evals") => evals(&args[1..]),
+        _ => Err("使い方:\n  chess-engine                    (UCIモード)\n  chess-engine bench [深さ]\n  chess-engine perft <深さ> [FEN]\n  chess-engine replay  (標準入力: FEN;手 手 ...)\n  chess-engine evals [重み]       (標準入力: FEN)".into()),
     };
     if let Err(e) = result {
         eprintln!("{e}");
@@ -101,6 +102,21 @@ fn replay() -> Result<(), String> {
             let m = p.parse_move(s).ok_or_else(|| format!("非合法手 {s}: {}", p.fen()))?;
             game.play(m);
         }
+    }
+    Ok(())
+}
+
+/// 学習側との照合用。各FENの評価値（探索なし、手番側から）を1行ずつ出す。重みを渡すとNNUE、なければ手作りの評価。
+fn evals(args: &[String]) -> Result<(), String> {
+    let net = match args.first() {
+        Some(path) => Some(Network::from_bytes(&std::fs::read(path).map_err(|e| format!("{path}: {e}"))?)?),
+        None => None,
+    };
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let p = Position::from_fen(&line.map_err(|e| e.to_string())?)?;
+        let score = net.as_ref().map_or_else(|| eval::evaluate(&p), |n| n.evaluate(&p));
+        writeln!(out, "{score}").map_err(|e| e.to_string())?;
     }
     Ok(())
 }

@@ -4,6 +4,7 @@ pub mod eval;
 pub mod game;
 pub mod level;
 pub mod movegen;
+pub mod nnue;
 pub mod position;
 pub mod san;
 pub mod search;

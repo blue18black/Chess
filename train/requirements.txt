@@ -1,0 +1,6 @@
+# pip install -r train/requirements.txt --extra-index-url https://download.pytorch.org/whl/cu128
+chess==2.1.0
+numpy==2.6.0
+pytest==9.2.0
+torch==2.11.0
+zstandard==0.26.0
